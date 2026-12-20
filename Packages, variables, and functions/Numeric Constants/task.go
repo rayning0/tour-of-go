@@ -16,7 +16,9 @@ func needFloat(x float64) float64 {
 }
 
 func main() {
-	fmt.Println(needInt(Small))
-	fmt.Println(needFloat(Small))
-	fmt.Println(needFloat(Big))
+	fmt.Println(float64(Big))          // directly print huge numbers: 1.2676506002282294e+30
+	fmt.Printf("%.0f\n", float64(Big)) // 126765060022822940149670320537621
+	fmt.Println(needInt(Small))        // 21
+	fmt.Println(needFloat(Small))      // 0.2
+	fmt.Println(needFloat(Big))        // 1.2676506002282295e+29
 }

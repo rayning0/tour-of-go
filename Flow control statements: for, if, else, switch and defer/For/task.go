@@ -31,6 +31,11 @@ func main() {
 		fmt.Print(i) // 012
 	}
 	fmt.Println()
+	// Or this way
+	for range 3 {
+		fmt.Print("hello ") // hello hello hello
+	}
+	fmt.Println()
 
 	for i := range 6 {
 		if i%2 == 0 {

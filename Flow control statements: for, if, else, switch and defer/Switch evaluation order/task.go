@@ -15,7 +15,17 @@ func main() {
 		fmt.Println("Tomorrow.")
 	case today + 2:
 		fmt.Println("In two days.")
-	default:
+	default: // optional
 		fmt.Println("Too far away.")
+	}
+
+	// can group multiple values on single case line separated by commas.
+	day := "Saturday"
+
+	switch day {
+	case "Saturday", "Sunday":
+		fmt.Println("Weekend!")
+	default:
+		fmt.Println("Weekday")
 	}
 }

@@ -48,15 +48,16 @@ func main() {
 	fmt.Println(s)            // [3 5 7]
 	fmt.Println()
 
-	// May create new slice any of these 4 ways:
-	t := []string{} // len is 0. can't do t[0] = "ray"
-	var u []string  // len is 0. can't do u[0] = "ray"
+	// -------Create a new slice in any of these 4 ways! -----------
+	t := []string{} // len is 0. But now can't do t[0] = "ray", since len=0, cap=0.
+	var u []string  // len is 0. But now can't do u[0] = "ray"
 
+	// make([]T, len). Go automatically sets cap equal to len.
 	v := make([]string, 2) // len=2, cap=2: ["", ""]. can do v[0] = "ray"
 	v[0] = "ray"
 	v[1] = "gan"
 
-	// Make and fill slice in 1 line! Use this!!
+	// Make/fill slice in 1 line! Use this!!
 	w := []string{"ray", "gan"} // [ray gan]
 	fmt.Println(w)
 

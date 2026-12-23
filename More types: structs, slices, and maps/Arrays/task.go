@@ -3,6 +3,31 @@
 // 99% of Go tasks use slices (dynamic sized), not arrays!
 // With examples from https://gobyexample.com/arrays
 
+// https://go.dev/blog/slices-intro
+// Go’s arrays are values. An array variable denotes the entire array; it's not a pointer to the first array element (as would be the case in C). So when you assign or pass around an array value you make a copy of the whole array's contents. Arrays are a sort of struct but with indexed rather than named fields: a fixed-size composite value.
+
+// An array literal can be specified like:
+
+// b := [2]string{"Penn", "Teller"}
+// Or, you can have the compiler count the array elements for you:
+
+// b := [...]string{"Penn", "Teller"}
+// In both cases, the type of b is [2]string.
+
+// ---------------
+// In memory, a Go array is simply a single, contiguous block of bytes holding the elements directly side by side—with no header, pointer, length, or capacity metadata.
+
+// Unlike a slice (a 24-byte header pointing to an array), an array variable is the entire block of data. For example, var a [4]int64 occupies 32 consecutive bytes (4 elements × 8 bytes each) directly wherever a is allocated (usually on the stack unless it escapes to the heap)
+
+// Array vs. Slice in Memory
+
+// Attribute				Array ([4]int64)											Slice ([]int64 of len 4)
+
+// In-memory structure		Raw elements only											24-byte header (ptr, len, cap) + separate backing array
+// Total memory footprint	32 bytes													56 bytes (24-byte header + 32-byte array)
+// Assignment (b := a)		Copies all 32 bytes into new independent array				Copies only 24-byte header; both slices share 32-byte array
+// Passing to a function	Copies whole array by value (unless passed as *[4]int64)	Copies only the 24-byte header
+
 package main
 
 import "fmt"

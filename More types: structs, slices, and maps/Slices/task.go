@@ -10,6 +10,31 @@ import (
 // Slices are much more commonly used than arrays in Go.
 // a[low:high] means a[low..high - 1]
 
+// Go Slices: usage and internals
+// https://go.dev/blog/slices-intro
+
+// Type specification for slice is []T, where T is type of the elements of the slice. Unlike an array type, a slice type has no specified length.
+
+// A slice literal is declared just like an array literal, but with no element count:
+
+// letters := []string{"a", "b", "c", "d"}
+// A slice can be created with the built-in function make(), which has signature
+
+// func make([]T, len, cap) []T
+
+// T is element type of the slice to be created. make() takes a type, a length, and an optional capacity. When called, make() allocates an array and returns a slice that refers to that array.
+
+// var s []byte
+// s = make([]byte, 5, 5)  // s == []byte{0, 0, 0, 0, 0}
+// When the capacity argument is omitted, it defaults to the specified length. Shorter version of same code:
+
+// s := make([]byte, 5)
+
+// The length and capacity of a slice can be inspected using the built-in len and cap functions.
+
+// len(s) == 5
+// cap(s) == 5
+
 func main() {
 	nums := []int{1, 3, 5, 7}
 	fmt.Println(nums[:2]) // [1 3]

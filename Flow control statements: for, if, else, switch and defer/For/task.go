@@ -90,7 +90,14 @@ func main() {
 	// Alice 30
 	// Bob 25
 
-	// String (loops by Unicode runes, not raw bytes)
+	// Map: Only loop over keys
+	for name := range ages {
+		fmt.Println(name)
+	}
+	// Alice
+	// Bob
+
+	// String (loops by runes (Unicode code points), not raw bytes)
 	for i, r := range "Go🚀" {
 		fmt.Printf("byte index %d, rune: %c, Unicode: %U\n", i, r, r)
 	}

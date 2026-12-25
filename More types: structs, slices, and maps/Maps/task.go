@@ -13,8 +13,10 @@ type Vertex struct {
 
 // var m map[string]Vertex
 
+// Create new map with all keys/values in 1 line. Don't use make()!
+// m := map[string]int{"foo": 1, "bar": 2}
+
 // Make empty map with: make(map[key_type]val_type)
-// Create new map with all keys/values in 1 line | m := map[string]int{"foo": 1, "bar": 2}
 
 // The zero value of a map is nil. A nil map has no keys, nor can keys be added.
 // make() returns a map of the given type, initialized and ready for use.

@@ -24,6 +24,14 @@ type Animal interface {
 	Speak() string
 }
 
+// Interface Embedding (Interface Composition):
+// Pet embeds Animal, so a type must implement BOTH Speak() and Play()
+// to be a Pet. https://gobyexample.com/struct-embedding
+type Pet interface {
+	Animal
+	Play() string
+}
+
 type Dog struct {
 	name string
 }
@@ -38,6 +46,11 @@ func (d Dog) Speak() string {
 	return fmt.Sprintf("Woof! I'm %s", d.name)
 }
 
+// Dog already has Speak(). Adding Play() makes Dog satisfy Pet interface too!
+func (d Dog) Play() string {
+	return fmt.Sprintf("%s fetches the ball", d.name)
+}
+
 func (c Cat) Speak() string {
 	return fmt.Sprintf("Meow! I'm %d years old", c.age)
 }
@@ -49,6 +62,11 @@ func (id ID) Speak() string {
 
 func MakeTalk(a Animal) {
 	fmt.Println(a.Speak())
+}
+
+func PlayWithPet(p Pet) {
+	fmt.Println(p.Speak()) // Method from embedded Animal interface
+	fmt.Println(p.Play())  // Method from Pet interface
 }
 
 // Type Switch: like regular switch statement, but cases specify types (not values),
@@ -93,4 +111,9 @@ func main() {
 	// value: {Rover}, type: main.Dog
 	// My ID is 100
 	// value: 100, type: main.ID
+
+	// Interface embedding: Dog is also a Pet since it implements Play()
+	PlayWithPet(d)
+	// Woof! I'm Rover
+	// Rover is fetching the ball!
 }

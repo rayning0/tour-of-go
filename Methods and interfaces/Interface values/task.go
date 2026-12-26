@@ -77,6 +77,22 @@ func main() {
 
 	j = "hello"
 	describe(j) // value: hello, type: string
+
+	// 5. nil interface error trap (wrong way vs. right way)
+	errWrong := wrongWay(true)
+	fmt.Printf("Work OK, yet returned errWrong (not nil): %v, %T\n", errWrong, errWrong) // (<nil>, *main.MyError)
+	if errWrong != nil {
+		fmt.Println("TRAP: errWrong not nil, though work is OK!")
+		// fmt.Println(errWrong.Error()) <-- "PANIC: runtime error: invalid memory address or nil pointer dereference". e is nil, so e.msg crashes.
+	}
+
+	errRight := rightWay(true)
+	fmt.Printf("Work OK. Returned errRight == nil: %v, %T\n", errRight, errRight) // (<nil>, <nil>)
+	if errRight != nil {
+		fmt.Println(errRight.Error())
+	} else {
+		fmt.Println("SAFE: errRight == nil if work OK!")
+	}
 }
 
 // "any" and "interface{}" mean same thing! "any" is a "predeclared identifier," not reserved keyword.
@@ -96,3 +112,29 @@ func describe(v any) {
 // 3. Call the method (i.M()): Go opens the box, uses type (*main.T) to find the right M() function, and hands value (nil) to it:
 // 	• Equivalent to calling (*T).M(nil)
 // 4. Inside func (t *T) M(): t is now just the unwrapped value (nil), so t == nil is true.
+
+type MyError struct {
+	msg string
+}
+
+func (e *MyError) Error() string {
+	return e.msg // Panics if e is nil!
+}
+
+// WRONG WAY: Declaring concrete pointer (*MyError) and returning it as interface (error).
+// Even if OK, it returns (<nil>, *main.MyError), a NON-NIL err!
+func wrongWay(ok bool) error {
+	var err *MyError // nil pointer
+	if !ok {
+		err = &MyError{msg: "something broke"}
+	}
+	return err // if OK. WRONG! Returns (<nil>, *main.MyError). interface is NOT nil!
+}
+
+// RIGHT WAY: Always return explicit `nil` if OK, so returned error interface is (nil, nil).
+func rightWay(ok bool) error {
+	if !ok {
+		return &MyError{msg: "something broke"}
+	}
+	return nil // if OK. SAFE: Returns (nil, nil)
+}

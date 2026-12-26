@@ -65,6 +65,10 @@ func DetectAnimal(a Animal) {
 
 }
 
+func describe(a Animal) {
+	fmt.Printf("value: %v, type: %T\n", a, a)
+}
+
 func main() {
 	d := Dog{"Rover"}
 	c := Cat{5}
@@ -81,8 +85,12 @@ func main() {
 	animals := []Animal{c, d, id}
 	for _, animal := range animals {
 		fmt.Println(animal.Speak())
+		describe(animal)
 	}
 	// Meow! I'm 5 years old
+	// value: {5}, type: main.Cat
 	// Woof! I'm Rover
+	// value: {Rover}, type: main.Dog
 	// My ID is 100
+	// value: 100, type: main.ID
 }

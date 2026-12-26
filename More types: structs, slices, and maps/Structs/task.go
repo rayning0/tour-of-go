@@ -1,4 +1,5 @@
-// add stuff from https://gobyexample.com/structs
+// add examples from https://gobyexample.com/structs
+// and https://gobyexample.com/struct-embedding
 
 package main
 
@@ -13,9 +14,19 @@ type person struct {
 	age  int
 }
 
+// Struct embedding: reuse person inside employee without giving field a name
+type employee struct {
+	person // Embedded struct (fields and methods get promoted)
+	role   string
+}
+
 func newPerson(name string) *person {
 	p := person{name: name, age: 42}
 	return &p
+}
+
+func (p person) greet() string {
+	return "Hi, I'm " + p.name
 }
 
 func main() {
@@ -48,4 +59,14 @@ func main() {
 		true,
 	}
 	fmt.Println(dog) // {Rex true}
+
+	// Struct embedding
+	emp := employee{
+		person: person{"Ray", 30},
+		role:   "Engineer",
+	}
+	// Get embedded fields "name, role" and methods "greet()" of
+	// person struct directly from employee struct
+	fmt.Println(emp.name, emp.role) // Ray Engineer
+	fmt.Println(emp.greet())        // "Hi, I'm Ray"
 }

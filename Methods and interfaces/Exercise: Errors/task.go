@@ -2,33 +2,42 @@ package main
 
 import (
 	"fmt"
-	"math"
 )
 
 type ErrNegativeSqrt float64
 
+// %g is formatting verb for floating-point numbers (float32, float64) and complex
+// numbers that picks most compact representation between regular decimal (%f)
+// and scientific notation (%e). It also strips unnecessary trailing zeros.
 func (e ErrNegativeSqrt) Error() string {
-	return fmt.Sprintf("Sqrt: negative number %g", e)
+	return fmt.Sprintf("cannot Sqrt negative number: %g", e)
 }
-
-const delta = 1e-10
 
 func Sqrt(f float64) (float64, error) {
 	if f < 0 {
-		return 0, ErrNegativeSqrt(f)
+		return f, ErrNegativeSqrt(f)
 	}
+
 	z := f
-	for {
-		n := z - (z*z-f)/(2*z)
-		if math.Abs(n-z) < delta {
-			break
-		}
-		z = n
+	for range 10 {
+		z -= (z*z - f) / (2 * z)
 	}
 	return z, nil
 }
 
 func main() {
-	fmt.Println(Sqrt(2))
-	fmt.Println(Sqrt(-2))
+	for _, n := range []float64{2, -2} {
+		if val, err := Sqrt(n); err != nil {
+			fmt.Println(err)
+		} else {
+			fmt.Println(val)
+		}
+	}
+
+	// fmt.Println(Sqrt(2))  <-- output: 1.414213562373095 <nil>
+	// fmt.Println(Sqrt(-2)) <-- output: -2 cannot Sqrt negative number: -2
 }
+
+// Nicer output:
+// 1.4142135623730951
+// cannot Sqrt negative number: -2

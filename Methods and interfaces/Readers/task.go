@@ -10,7 +10,7 @@ io.Reader interface has Read() method:
 
 func (T) Read(b []byte) (n int, err error)
 
-Read() populates the given byte slice with data and returns the number of bytes
+Read() populates the given byte slice with data and returns number of bytes
 populated and an error value. It returns io.EOF error when the stream ends.
 
 func main() {

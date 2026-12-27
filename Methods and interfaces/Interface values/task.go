@@ -27,14 +27,31 @@ type T struct {
 }
 
 func (t *T) M() {
-	// Add if block! Without it, i.M() in main() gives error.
-	// With it, i.M() has no error.
-	if t == nil {
+	// Add if block! With it, i.M() has no error. Without it, i.M() in main() gives error.
+	if t == nil { // pointers (like t), interfaces, slices, map, channels, functions can all be nil
 		fmt.Println("t (value) is nil")
 		return
 	}
 	fmt.Println(t.S)
 }
+
+// Alternative using value receiver "func (t T) M()":
+// func (t T) M() {
+// 	if t.S == "" {	// or t == (T{}). Can't use t == nil here, since a struct T can NEVER be nil!
+// 		fmt.Println("t.S is empty")
+// 		return
+// 	}
+// 	fmt.Println(t.S)
+// }
+
+// in main(), instead of:
+// var t *T
+// i = t
+
+// use
+
+// i = T{} or i = &T{}
+// i.M()
 
 type F float64
 
@@ -45,7 +62,8 @@ func (f F) M() {
 func main() {
 	var i I
 
-	// 1. Interfaces with real values:
+	// 1. Interfaces with real values: ----------------------------
+	fmt.Println("1. Interfaces with real values:")
 
 	i = &T{"Hello"}
 	describe(i) // value: &{Hello}, type: *main.T
@@ -54,31 +72,41 @@ func main() {
 	i = F(math.Pi)
 	describe(i) // value: 3.141592653589793, type: main.F
 	i.M()       // 3.141592653589793
+	fmt.Println()
 
-	// 2. Interface with nil value:
+	// 2. Interface with nil value: ----------------------------
+	fmt.Println("2. Interface with nil value:")
+
 	// t (value) is nil, but interface i is NOT nil since its type is *main.T
 	var t *T
-	i = t
+	i = t       // Give i a concrete type (*main.T) so i.M() knows which M() to call
 	describe(i) // value: <nil>, type: *main.T
-	i.M()       // Without "if t == nil", get error: "panic: runtime error: invalid memory address or nil pointer dereference".
-	// With "if t == nil", get "t (value) is nil" and NO error.
+	i.M()       // With "if t == nil", get "t (value) is nil" and NO error.
+	// Without "if t == nil", get: "panic: runtime error: invalid memory address or nil pointer dereference"
+	fmt.Println()
 
-	// 3. Interface with no value nor type
+	// 3. Interface with no value nor type: ----------------------------
+	fmt.Println("3. Interface with no value nor type:")
+
 	var i2 I
 	describe(i2) // value: <nil>, type: <nil>
 	// i2.M()    // "panic: runtime error: invalid memory address or nil pointer dereference"
+	fmt.Println("Running i2.M() here causes panic\n")
 
-	// 4. Empty interface (no methods). It takes any values of any type!
+	// 4. Empty interface (no methods). Takes any values of any type! --------------
+	fmt.Println("4. Empty interface (no methods). Takes any values of any type!")
+
 	var j J
 	describe(j) // value: <nil>, type: <nil>
-
 	j = 42
 	describe(j) // value: 42, type: int
-
 	j = "hello"
 	describe(j) // value: hello, type: string
+	fmt.Println()
 
-	// 5. nil interface error trap (wrong way vs. right way)
+	// 5. nil interface error trap (wrong way vs. right way): ----------------------------
+	fmt.Println("5. nil interface error trap (wrong way vs. right way):")
+
 	errWrong := wrongWay(true)
 	fmt.Printf("Work OK, yet returned errWrong (not nil): %v, %T\n", errWrong, errWrong) // (<nil>, *main.MyError)
 	if errWrong != nil {

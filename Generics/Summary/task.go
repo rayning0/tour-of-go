@@ -176,25 +176,26 @@ func main() {
 	// --- Type Inference vs. Explicit Type Arguments ---
 	ints := []int{10, 20, 15, -10}
 	// Compiler infers T = int from the arguments (preferred style):
-	fmt.Println("Index inferred:", Index(ints, 15))
+	fmt.Println("Index inferred:", Index(ints, 15)) // Index inferred: 2
+
 	// Explicit type argument (only needed when T cannot be inferred from inputs):
-	fmt.Println("Index explicit:", Index[string]([]string{"foo", "bar", "zoo"}, "zoo"))
+	fmt.Println("Index explicit:", Index[string]([]string{"foo", "bar", "zoo"}, "zoo")) // Index explicit: 2
 
 	// --- Custom Constraint + '~' Underlying Type ---
 	type Score int64
 	scores := map[string]Score{"alice": 95, "bob": 88}
 	// Works even though Score is a named type, thanks to '~int64' in Number:
-	fmt.Println("SumNumbers:", SumNumbers(scores))
+	fmt.Println("SumNumbers:", SumNumbers(scores)) // SumNumbers: 183
 
 	// --- Generic Map Function ---
 	doubled := Map([]int{1, 2, 3}, func(n int) int { return n * 2 })
-	fmt.Println("Mapped:", doubled)
+	fmt.Println("Mapped:", doubled) // Mapped: [2 4 6]
 
 	// --- Generic Struct (Explicit Type Required) ---
 	lst := List[int]{}
 	lst.Push(10)
 	lst.Push(20)
-	fmt.Println("Generic List:", lst.AllElements())
+	fmt.Println("Generic List:", lst.AllElements()) // Generic List: [10 20]
 
 	// Generic type + Generic method (transforms Stack[int] -> []string)
 	st := Stack[int]{}
@@ -207,7 +208,7 @@ func main() {
 	// This is Go's version of Set. We only care about keys. All values are empty Structs.
 	seen := Set[string]{"go": {}, "stop": {}}
 	_, exists := seen["go"]
-	fmt.Println("Set contains 'go':", exists)
+	fmt.Println("Set contains 'go':", exists) // Set contains 'go': true
 }
 
 // Interview Tip: Memorize the 3 main built-in constraints in Go:

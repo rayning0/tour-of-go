@@ -38,13 +38,13 @@ Goroutine: a lightweight user-space execution unit represented in memory by a "r
 
 Unlike OS threads, which require heavy kernel context switches and fixed 1–8 MB stacks, goroutines live entirely in Go's heap/runtime memory and are managed by Go's user-space scheduler (GMP).
 
-The Go scheduler multiplexes thousands (M) of lightweight goroutines (independently executing functions) onto N OS threads using G-M-P model (Goroutine, Machine, Logical Processor). Go does not replace OS threads; it runs many goroutines on a smaller pool of OS threads.
+The Go scheduler uses M:N scheduling to multiplex M lightweight goroutines onto N OS threads using the G-M-P model (Goroutine, Machine, Logical Processor). Go does not replace OS threads; it runs many goroutines on a smaller pool of OS threads.
 
 Component   Name        What It Is                  Key Details
 
-G           Goroutine   Your lightweight task       Starts with a tiny 2 KB stack (compared to ~1–8 MB for an OS thread) that grows dynamically, plus its own instruction pointer and state.
+G           Goroutine   Your lightweight task       Starts with a tiny 2 KB stack (compared to ~1–8 MB for an OS thread) that grows dynamically, plus its own instruction pointer + state.
 M           Machine     Actual OS Thread            Managed by OS kernel. An M is what actually executes code on a physical CPU core.
-P           Processor   Logical execution context   Holds a Local Run Queue (LRQ) of runnable goroutines. The number of Ps = GOMAXPROCS (# of CPU cores).
+P           Processor   Logical execution context   Holds a Local Run Queue (LRQ) of runnable goroutines. # of Ps = GOMAXPROCS (# of CPU cores).
 
 When a goroutine blocks (blocking system call on channel, mutex, network I/O), the run-time automatically moves other goroutines on the same OS thread to a different, runnable thread so they won’t be blocked.
 
@@ -100,7 +100,7 @@ Scalability             Hundreds to low thousands per PC    Thousands per proces
 |   | | Running: | |                 | | Running: | |               |
 |   | |   [G1]   | |                 | |   [G4]   | |               |
 |   | +----------+ |                 | +----------+ |               |
-|   | Local Queue: |                 | Local Queue: |               |
+|   |      LRQ:    |                 |      LRQ:    |               |
 |   |  [G2] -> [G3]|                 |  [G5] -> [G6]|               |
 |   +--------------+                 +--------------+               |
 |          ^                                ^                       |
@@ -116,13 +116,28 @@ Scalability             Hundreds to low thousands per PC    Thousands per proces
 |     [ CPU Core 1 ]                   [ CPU Core 2 ]               |
 +-------------------------------------------------------------------+
 
-1. Binding: To run Go code, an M (OS thread) must acquire a P (logical processor). The M then pulls a G from that P's Local Run Queue and executes it.
+1. Binding: To run Go code, an M (OS thread) must acquire a P (logical processor). The M then pulls a G from that P's "Local Run Queue" and executes it.
 
 2. User-Space Switching: When G1 blocks on a channel, mutex, or network I/O (via Go's netpoller), the Go runtime parks G1 in memory and immediately swaps G2 onto the same M, all in user space in ~100–200 nanoseconds, without asking the OS kernel to switch threads.
 
-3. Handling Blocking Syscalls: If G1 makes a blocking OS system call (like synchronous file I/O), M1 blocks along with it. To keep the CPU busy, the Go runtime detaches P1 from M1 and hands P1 to another idle OS thread (M3), which immediately keeps running G2 and G3.
+3. Handling Blocking Syscalls (P Handoff): If G1 makes a blocking OS syscall (like disk I/O), M1 freezes. To keep queued goroutines (G2, G3) running, Go detaches P1 (along with its entire LRQ) from M1 and binds P1 to an idle or new OS thread (M3). No goroutines are moved between queues. P1 simply switches which M executes it.
 
-4. Work Stealing: If P1 finishes all goroutines in its Local Run Queue and the Global Run Queue is empty, it randomly picks another processor (P2) and steals half of P2 queued goroutines so no CPU core sits idle.
+4. Work Stealing: If P1 finishes all goroutines in its Local Run Queue and the "Global Run Queue" is empty, it randomly picks another processor (P2) and steals half of P2 queued goroutines so no CPU core sits idle.
+
+<Queues Used by Go Scheduler>
+
+Queue Type                  Where It Lives        Purpose
+1. runnext (1-slot cache)   Inside each P         Fast-path slot for the very next goroutine to run (great for CPU cache locality).
+2. Local Run Queue (LRQ)    Inside each P         Holds up to 256 runnable Gs for that P (no locks needed).
+3. Global Run Queue (GRQ)   Shared Runtime        Overflow queue for excess Gs (>256) and Gs returning from syscalls when all Ps are busy.
+4. Wait Queues (sudog)      Channel / Mutex       Holds parked (sleeping) Gs off CPU till a channel op/lock wakes them (goready).
+
+- Each P (not M) owns a Local Run Queue (LRQ) holding runnable goroutines assigned to that logical processor.
+- The Global Run Queue (GRQ) holds overflow goroutines (>256) and goroutines waking from syscalls when all Ps are busy.
+
+- P Handoff vs. Work Stealing:
+  * P Handoff: When M1 blocks on an OS syscall, Go detaches P1 (with its LRQ intact) and hands P1 to another OS thread (M3) so queued goroutines aren't stalled.
+  * Work Stealing: When P1's LRQ and the GRQ are empty, P1 steals half of the goroutines from another processor's (P2's) LRQ so no CPU core sits idle.
 
 +-----------------------------------------------------------------------------+
 
@@ -312,18 +327,8 @@ lifecycle (runqueues, gopark, and goready) to multiplex goroutines onto OS threa
 - P (Processor)      = Ticket rail (Local Run Queue) + prep station (mcache)
 - G (Goroutine)      = Order tickets
 
-A chef (M) needs a ticket rail (P) to cook orders (G). If an order hits a slow blocking syscall),
+A chef (M) needs a ticket rail (P) to cook orders (G). If an order hits a slow blocking syscall,
 the chef hands the ticket rail to another chef so the remaining orders keep cooking without delay.
-
----------------------------
-<Queues Used by Go Scheduler>
-
-Queue Type                  Where It Lives        Purpose
-1. runnext (1-slot cache)   Inside each P         Fast-path slot for the very next goroutine to run (great for CPU cache locality).
-2. Local Run Queue (LRQ)    Inside each P         Holds up to 256 runnable Gs for that P (no locks needed).
-3. Global Run Queue (GRQ)   Shared Runtime        Overflow queue for excess Gs (>256) and Gs returning from syscalls when all Ps are busy.
-4. Wait Queues (sudog)      Channel / Mutex       Holds parked (sleeping) Gs off CPU till a channel op/lock wakes them (goready).
-
 ---------------------------
 <Fast Path vs. Slow Path (Goroutine Scheduling)>
 

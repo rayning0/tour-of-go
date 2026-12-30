@@ -298,80 +298,95 @@ You do not manually choose between stack + heap in Go; compiler decides at compi
 You can inspect these decisions directly by running:
 
 go build -gcflags="-m" main.go
-
 ____________________________________
-Demystifying Go Mutex: How Synchronization Works Under the Hood
-https://dev.to/medunes/demystifying-go-mutex-how-synchronization-works-under-the-hood-1ken
-A Mutex does NOT work by telling hardware to protect a region of memory. The CPU has no idea what a mutex is.
+<How Multiple Goroutines Share M (OS Threads) & P (Logical Processors)>
 
-2-Phase Strategy
-Go mutex is for high performance. It assumes locks usually not held by another goroutine. It uses a "spin-then-park" approach.
-
-Phase 1: Fast Path (Atomic Optimism)
-When a goroutine calls m.Lock(), it first tries the fast path.
-
-1. It uses an atomic CPU instruction, like Compare-And-Swap (CAS).
-2. This instruction does 1 atomic thing: "Check the mutex's state variable in memory. If it's 0 (unlocked), set it to 1 (locked) and tell me I succeeded."
-3. If it succeeds, the goroutine has acquired the lock in just a few nanosecs without any help from the OS kernel. It continues executing.
-
-If lock is already held, the CAS fails. But the goroutine does not give up immediately. If in "Normal Mode", goroutine "spins" a very short time (120 ns for Apple Silicon CPU), retrying the atomic CAS in a tight loop. This is optimistic bet the lock will be released very soon, avoiding much higher cost of using the Go scheduler.
-
-Phase 2: Slow Path (A Little Nap)
-If spinning a few cycles does not work, the goroutine leaves fast path and takes slow path.
-
-1. It adds itself to a wait queue specific to that mutex.
-2. It calls into the Go scheduler, which parks the goroutine.
-3. "Parking" means the goroutine is put to sleep, removed from runnable queue and will not consume any CPU time till it is woken up. The OS thread is now free to run a different, ready-to-go goroutine.
-
-This is far more efficient than the goroutine just "skipping its round" and trying again later. It yields the CPU completely.
+Whether you synchronize with channels or sync.Mutex, the Go runtime uses the same user-space scheduler
+lifecycle (runqueues, gopark, and goready) to multiplex goroutines onto OS threads.
 
 ---------------------------
+<Analogy: Restaurant Kitchen Pass (GMP)>
 
-Analogy: 1 Bathroom Key
-Think of the protected code as a public bathroom that can only hold 1 person.
+- Physical CPU Cores = Kitchen burners
+- M (OS Thread)      = Chefs cooking at the burners
+- P (Processor)      = Ticket rail (Local Run Queue) + prep station (mcache)
+- G (Goroutine)      = Order tickets
 
-The Mutex is the 1 key to the bathroom.
-Fast Path: You walk up and door is open. You take the key, go in, and lock it.
-Slow Path: You arrive and the door is locked. You do not just walk away and come back randomly. You form an orderly queue and wait. When person inside leaves, they give the key directly to the first person in line.
-
----------------------------
-
-2 main types of queues used to move goroutines through a sync.Mutex:
-
-Queue Type                            What It Holds                           Purpose
-1. Runnable Queues:                   Goroutines ready to run on CPU.         Feeds ready goroutines onto OS threads so they can run code or try locking the mutex.
-
-2. Mutex Wait Queue (FIFO per mutex): Goroutines parked/asleep on that mutex. Holds blocked goroutines off CPU in order till the lock holder calls Unlock().
+A chef (M) needs a ticket rail (P) to cook orders (G). If an order hits a slow blocking syscall),
+the chef hands the ticket rail to another chef so the remaining orders keep cooking without delay.
 
 ---------------------------
+<Queues Used by Go Scheduler>
 
-Step-by-Step Walkthrough (Multiple Goroutines)
-
-If G1, G2, G3, and G4 all want to lock mutex and run protected code (x++):
-
-1. G1 grabs the lock (Fast Path). The scheduler pulls G1 from Runnable Queue. G1 calls m.Lock(), flips lock state from 0 to 1 via an atomic CPU instruction (CAS), and starts running x++.
-
-2. G2 fails, spins, and parks (Slow Path). G2 gets CPU time and calls m.Lock(), but sees lock is already 1. After a brief spin hoping G1 finishes quickly, G2 gives up, joins Mutex Wait Queue, and goes to sleep (gopark), freeing its OS thread.
-
-3. G3 and G4 also park. G3 and G4 run before G1 finishes, fail the lock check, and line up behind G2 in Mutex Wait Queue.
-
-4. G1 unlocks and wakes G2. G1 finishes x++ and calls m.Unlock(), setting lock back to 0. Seeing waiters in line, G1 signals Go runtime to pop G2 from Mutex Wait Queue and place it back into a Runnable Queue (goready).
-
-5. G2 runs next. When scheduler picks G2 from Runnable Queue, G2 acquires lock, runs x++, calls m.Unlock(), and wakes G3, repeating cycle until queue is empty. (Note: If a newly arriving goroutine like G5 happens to be on a CPU right when G1 unlocks, G5 can STEAL the lock in Normal Mode unless G2 has waited > 1ms, which triggers Starvation Mode for strict FIFO handoff.)
+Queue Type                  Where It Lives        Purpose
+1. runnext (1-slot cache)   Inside each P         Fast-path slot for the very next goroutine to run (great for CPU cache locality).
+2. Local Run Queue (LRQ)    Inside each P         Holds up to 256 runnable Gs for that P (no locks needed).
+3. Global Run Queue (GRQ)   Shared Runtime        Overflow queue for excess Gs (>256) and Gs returning from syscalls when all Ps are busy.
+4. Wait Queues (sudog)      Channel / Mutex       Holds parked (sleeping) Gs off CPU till a channel op/lock wakes them (goready).
 
 ---------------------------
+<Fast Path vs. Slow Path (Goroutine Scheduling)>
 
-Normal Mode favors throughput by letting newly arriving goroutines "cut in line," while
-Starvation Mode enforces strict FIFO fairness by handing the lock directly to the oldest waiter.
+Phase 1: Fast Path (Lock-Free User-Space Switching, ~100–200 ns)
+1. Spawning (`go fn()`): New G is placed in P `runnext` slot (bumping any prior `runnext` G to the Local Run Queue).
+2. Switching: When running G yields, finishes, or blocks, M immediately pops the next G from `runnext` or LRQ in user space, no OS kernel calls.
 
-In sync.Mutex, the wait queue is always ordered FIFO, but how a woken goroutine gets the lock changes completely depending on the mode.
+Phase 2: Slow Path (Parking, Global Queue, & Syscall Handoff)
+1. Parking (`gopark`): When G waits on a channel or mutex, Go puts G into a Wait Queue (asleep) and detaches it from M. M never blocks. It runs the next G from P.
+2. Global Queue & Work Stealing: Excess Gs (>256) spill into the GRQ (Global Run Queue). If P's LRQ becomes empty, P checks the GRQ or steals half of another P's LRQ.
+3. Blocking OS Syscall: If G makes a blocking OS call (like disk I/O), M freezes. Go detaches P from M and hands P to another OS thread (M2) so queued Gs keep running.
+---------------------------
+<Step-by-Step Walkthrough (Multiple Goroutines Competing for 1 P & M)>
 
-Feature            Normal Mode (Default)                                                        Starvation Mode (> 1 ms Wait)
+Assume GOMAXPROCS = 1 (one active P1 and M1) and G1 is currently running:
 
-Queue Fairness     Unfair (Skipping allowed): Newcomers can steal lock from woken waiters.      Strictly Fair (FIFO): No cutting in line; waiters get lock in exact queue order.
+1. G1 spawns G2, G3, and G4:
+   - G2 goes into P1's `runnext` slot.
+   - When G3 spawns, G2 is bumped to P1's Local Run Queue (LRQ) and G3 takes `runnext`.
+   - When G4 spawns, G3 is bumped to LRQ `[G2, G3]` and G4 takes `runnext`.
+2. G1 blocks (e.g., waiting on a channel receive or mutex):
+   - Go calls `gopark(G1)`. G1 leaves M1 and enters the channel/mutex Wait Queue (consuming zero CPU).
+   - M1 immediately pulls G4 from `runnext` and starts executing it.
+3. G4 finishes execution:
+   - G4 exits (`goexit`), its `g` struct is recycled into the `gFree` pool, and M1 pulls G2 from the front of P1's LRQ.
+4. G2 unblocks G1 (e.g., sends data to G1's channel or unlocks the mutex):
+   - G2 calls `goready(G1)`. Go removes G1 from the Wait Queue, marks it `_Grunnable`, and places it into P1 `runnext` slot.
+   - Note: G1 does NOT preempt G2 immediately; G1 waits in `runnext` until G2 yields, blocks, finishes, or gets preempted (~10 ms time slice).
+5. G2 finishes -> G1 resumes:
+   - Once G2 finishes, M1 grabs G1 from `runnext` and resumes where G1 left off.
 
-Lock Handoff       Indirect: Unlock() frees lock + wakes G2, who must race newcomers for it.    Direct: Unlock() passes ownership straight to G2 at head of the wait queue.
+<Step-by-Step Diagram: G1, G2, G3, and G4 Sharing 1 P & M (GOMAXPROCS = 1)>
 
-Spinning           Enabled: Newcomers spin briefly on the CPU to grab the lock fast.            Disabled: Newcomers skip spinning and go straight to back of wait queue.
+[ STEP 1: G1 Spawns G2, G3, and G4 ]
+  Running on M1:    [ G1 ]
+  P1 runnext:       [ G4 ]            <── Latest spawned G takes fast-path slot
+  P1 Local Queue:   [ G2 ] -> [ G3 ]  <── Older Gs bumped to LRQ
+  Wait Queue:       (empty)
 
-Primary Goal       High Throughput: Avoids waiting for context switches when CPUs already hot.  Bounded Tail Latency: Stops parked goroutine from starving indefinitely.
+
+[ STEP 2: G1 Blocks on Channel or Mutex (gopark) ]
+  Running on M1:    [ G4 ]            <── M1 immediately pulls G4 from runnext!
+  P1 runnext:       (empty)
+  P1 Local Queue:   [ G2 ] -> [ G3 ]
+  Wait Queue:       [ G1 (asleep via gopark) ]  <── G1 yields M1, uses 0 CPU
+
+
+[ STEP 3: G4 Finishes -> M1 Pulls G2 from Local Queue ]
+  Running on M1:    [ G2 ]            <── G4 exits; M1 takes front of LRQ
+  P1 runnext:       (empty)
+  P1 Local Queue:   [ G3 ]
+  Wait Queue:       [ G1 (asleep) ]
+
+
+[ STEP 4: G2 Unblocks G1 (goready) ]
+  Running on M1:    [ G2 ]            <── G2 keeps running (no immediate preemption)
+  P1 runnext:       [ G1 (woken up!) ]<── goready moves G1 to runnext
+  P1 Local Queue:   [ G3 ]
+  Wait Queue:       (empty)
+
+
+[ STEP 5: G2 Finishes -> G1 Resumes on M1 ]
+  Running on M1:    [ G1 ]            <── M1 grabs G1 from runnext & resumes
+  P1 runnext:       (empty)
+  P1 Local Queue:   [ G3 ]
+  Wait Queue:       (empty)

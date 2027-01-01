@@ -120,7 +120,8 @@ Scalability             Hundreds to low thousands per PC    Thousands per proces
 
 2. User-Space Switching: When G1 blocks on a channel, mutex, or network I/O (via Go's netpoller), the Go runtime parks G1 in memory and immediately swaps G2 onto the same M, all in user space in ~100–200 nanoseconds, without asking the OS kernel to switch threads.
 
-3. Handling Blocking Syscalls (P Handoff): If G1 makes a blocking OS syscall (like disk I/O), M1 freezes. To keep queued goroutines (G2, G3) running, Go detaches P1 (along with its entire LRQ) from M1 and binds P1 to an idle or new OS thread (M3). No goroutines are moved between queues. P1 simply switches which M executes it.
+3. Handling Blocking Syscalls (P Handoff): If G1 makes a blocking OS syscall (like disk I/O), M1 freezes.
+To keep queued goroutines (G2, G3) running, Go detaches P1 (along with its entire LRQ) from M1 and binds P1 to an idle or new OS thread (M3). No goroutines are moved between queues. P1 simply switches which M executes it.
 
 4. Work Stealing: If P1 finishes all goroutines in its Local Run Queue and the "Global Run Queue" is empty, it randomly picks another processor (P2) and steals half of P2 queued goroutines so no CPU core sits idle.
 

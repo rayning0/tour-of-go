@@ -152,6 +152,16 @@ Unbuffered channels have both wait queues. If a sender arrives first, it joins `
 
 If channel closed, PANIC.
 
+```go
+func main() {
+	ch := make(chan int, 1)
+	close(ch)
+	ch <- 42 // panic: send on closed channel
+}
+```
+
+The send panics even though the buffer has room. Closing signals that all sends are finished.
+
 If channel is nil, block forever:
 
 ```go
@@ -209,6 +219,7 @@ func main() {
 	<-ch            // blocks forever
 } // fatal error: all goroutines are asleep - deadlock!
 ```
+
 If channel open:
 
 1. **Lock channel**
@@ -260,8 +271,15 @@ val, ok := <-ch
     - **To prevent this panic, close a channel only after all senders have finished sending.** A sole sender can close it after its last send. With multiple senders, have a coordinator wait for them with a `sync.WaitGroup`, then close channel. If a receiver may stop early, give senders a separate cancellation signal, like `ctx.Done()`, and let them select between sending and cancellation. Then wait for them to exit before closing channel.
 
 On the main send/receive paths, Go checks whether channel is closed while holding the channel lock.
+
 - **Send:** If closed, Go unlocks channel and PANICS.
 - **Receive:** If closed, Go returns any remaining buffered values with `ok == true`. Once buffer is empty, it returns the element type’s zero value with `ok == false`.
+
+**How to Know When to Close a Channel (3 Rules)**
+
+1. **Only the sender closes:** Never close a channel from receiver side (sending on a closed channel causes a runtime panic).
+2. **Only close when receiver must know "no more data is coming":** Specifically, when the receiver uses `for v := range ch` or checks `v, ok := <-ch` to detect termination.
+3. **You don't *have* to close a channel when done:** Unlike files or network sockets, Go's garbage collector reclaims unclosed channels once no goroutines reference them—as long as no goroutine is stuck waiting on them.
 
 ### Select and Fairness
 

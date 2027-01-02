@@ -193,7 +193,7 @@ If channel open and not nil:
 
 **5. Release channel lock**
 
-In "Direct Handoff" case (unbuffered channel):
+#### In "Direct Handoff" case (unbuffered channel):
 
 ```go
 ch := make(chan int)
@@ -228,7 +228,7 @@ If channel open:
 4. **If no value in buffer AND no waiting sender**, receiver blocks: put receiver to sleep (park goroutine in `recvq`)
 5. **Release channel lock**
 
-In "Direct Handoff" case (unbuffered channel):
+#### In "Direct Handoff" case (unbuffered channel):
 
 ```go
 ch := make(chan int)
@@ -244,7 +244,7 @@ fmt.Println(<-ch) // 42
 - Go runtime unlocks the channel and makes the receiver runnable.
 - Scheduler resumes the receiver. The receive operation returns `42`, and the receiver continues executing.
 
-If receive AFTER closing channel:
+#### If receive AFTER closing channel:
 
 ```go
 ch := make(chan int, 1)
@@ -254,6 +254,19 @@ v, ok := <-ch
 fmt.Println(v, ok) // 42 true <-- if channel closed, receive gets value, ok == true.
 v, ok = <-ch
 fmt.Println(v, ok) // 0 false <-- if channel closed, receive gets zero value, ok == false
+```
+
+#### Receive for synchronization
+
+Using `<-ch` on its own line is OK when you only need to know that an event happened. It waits for the receive and discards the value.
+
+```go
+done := make(chan struct{})
+go func() {
+    fmt.Println("Work finished")
+    close(done)
+}()
+<-done // Wait for the worker's completion signal.
 ```
 
 ### Closing channel
@@ -281,9 +294,9 @@ On the main send/receive paths, Go checks whether channel is closed while holdin
 2. **Only close when receiver must know "no more data is coming":** Specifically, when the receiver uses `for v := range ch` or checks `v, ok := <-ch` to detect termination.
 3. **You don't *have* to close a channel when done:** Unlike files or network sockets, Go's garbage collector reclaims unclosed channels once no goroutines reference them—as long as no goroutine is stuck waiting on them.
 
-### Select and Fairness
+### Select
 
-`select` introduces non-determinism and fairness:
+`select` introduces non-determinism:
 
 ```go
 select {
@@ -299,6 +312,28 @@ default:
 - Checks each case in turn. If one is ready, executes it.
 - If several cases are ready, Go picks one at random to run. A case can still starve over repeated calls.
 - Otherwise, executes `default` or blocks.
+
+#### Give one case higher priority (nested select)
+
+Check a high-priority case by itself first. Here, an already-closed `done` channel takes priority over a ready job.
+
+```go
+func nextJob(done <-chan struct{}, jobs <-chan string) (string, bool) {
+    select {
+    case <-done:
+        return "", false
+    default:
+        select {
+        case <-done:
+            return "", false
+        case job, ok := <-jobs:
+            return job, ok
+        }
+    }
+}
+```
+
+The outer `default` runs only if `done` is unready at the first check. The inner `select` then waits for either case. If `done` closes after first check and both inner cases are ready, Go may pick either one.
 
 ## 8. Parking, Wakeups, and the Go Scheduler
 
